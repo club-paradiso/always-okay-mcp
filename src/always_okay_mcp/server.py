@@ -8,19 +8,29 @@ from __future__ import annotations
 
 import json
 import re
-from functools import lru_cache
+from functools import cache, lru_cache
 from importlib import resources
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import ToolAnnotations
+
+from . import __version__
+from .lint import RULES, inspect_draft
+from .retrieval import HEADINGS, Index, domain_key, normalize
+
+_RULES = RULES  # Backward-compatible name for the shared lint table.
 
 RO = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
 
 INSTRUCTIONS = """\
 always-okay is a creative-direction LENS built from public-record research. Use it to frame a
 creative problem, build one concrete signature device from the user's own material, edit, and plan
-delivery (Frame → Make → Edit → Deliver). At the Make step call get_moves: run several generative
-moves on the user's material, keep three directions that differ in kind, pick one with the taste tests.
+delivery (Frame → Make → Edit → Deliver). For a new concept use get_moves or, when missing, get_checklist("making")
+or fetch("checklist:making"). Try 5+ moves, compare three different mechanisms, pick one with the tests.
+For a line edit, return the revision directly. For a critique, name the weakest visible detail, keep/drop/change,
+give the replacement and a way to test it. For evidence, distinguish support, counter-evidence and application.
+For a handoff, give actual copy, placement, states and recovery where relevant. Preserve prior constraints.
+Use get_checklist("delivery") for task-specific guidance. Never claim to inspect or edit unseen assets.
 
 Rules for any assistant using these tools:
 - Never speak as or for Min Hee-jin, never claim her opinion on the user's work, never invent quotes.
@@ -37,11 +47,11 @@ server = MCPServer(
     name="always-okay",
     title="always-okay — evidence-grounded creative lens",
     instructions=INSTRUCTIONS,
-    version="0.3.0",
+    version=__version__,
 )
 
 
-@lru_cache(maxsize=None)
+@cache
 def _data(name: str):
     text = resources.files("always_okay_mcp").joinpath("data", name).read_text(encoding="utf-8")
     return json.loads(text) if name.endswith(".json") else text
@@ -62,14 +72,17 @@ def _principle(pid: str):
     return None
 
 
+@lru_cache(maxsize=1)
 def _claims():
     return {c["claim_id"]: c for c in _data("claims.json")}
 
 
+@lru_cache(maxsize=1)
 def _notes():
     return {n["note_id"]: n for n in _data("notes.json")}
 
 
+@lru_cache(maxsize=1)
 def _sources():
     return {s["source_id"]: s for s in _data("sources.json")}
 
@@ -80,8 +93,8 @@ def get_framework() -> dict:
     fw = _framework()
     return {
         "loop": ["Frame — reframe the brief, reason to exist, unexamined words, who doesn't care yet",
-                 "Make — get_moves: inventory the material, run five or more moves, keep three that differ in "
-                 "kind, pick one with the taste tests; that signature device is translated across touchpoints",
+                 ("Make — get_moves or get_checklist('making') or fetch('checklist:making'): inventory the material, run five or more moves, keep three that differ in "
+                 "kind, pick one with the taste tests; that signature device is translated across touchpoints"),
                  "Edit — subtract, test newness, decide each convention",
                  "Deliver — first / not yet / never, people, budget, smallest proof, fallback"],
         "stages": fw["stages"],
@@ -89,6 +102,8 @@ def get_framework() -> dict:
                          "confidence": p["support"]["confidence"], "independent_sources": p["support"]["units"]}
                         for p in fw["principles"]],
         "version": fw["version"],
+        "server_version": __version__,
+        "fallback": "Use fetch('move:M04') or fetch('taste:T02') for details. Use get_checklist('delivery') for handoffs.",
     }
 
 
@@ -101,25 +116,27 @@ def get_principle(principle_id: str) -> dict:
     return p
 
 
+def _topics(note):
+    return " ".join([note.get("key_term") or "", *note.get("projects", []), *note.get("domains", [])])
+
+
+@lru_cache(maxsize=1)
+def _evidence_index():
+    return Index((nid, nid, "", _topics(n), n["claim"]) for nid, n in _notes().items())
+
+
 @server.tool(annotations=RO, description="Search the evidence notes (paraphrased statements with source and locator). Filter by "
              "free text, optional domain (e.g. 'launch', 'brand', 'collaboration'), optional era (E0–E8 or 'cross'). "
              "Use to answer 'what is the evidence for…'. Returns at most `limit` notes.")
 def search_evidence(query: str = "", domain: str = "", era: str = "", limit: int = 10) -> dict:
-    words = [w for w in re.split(r"\s+", query.lower()) if w]
-    src = _sources()
-    hits = []
-    for n in _data("notes.json"):
-        if domain and domain not in (n.get("domains") or []):
-            continue
-        if era and n.get("era") != era:
-            continue
-        hay = " ".join([n.get("claim") or "", n.get("key_term") or "", " ".join(n.get("projects") or [])]).lower()
-        score = sum(hay.count(w) for w in words) if words else 1
-        if score:
-            hits.append((score, n))
-    hits.sort(key=lambda x: -x[0])
+    domain = domain_key(domain)
+    era = era.strip().upper() if era.strip().casefold() != "cross" else "cross"
+    src, notes = _sources(), _notes()
+    ids = _evidence_index().ranked(query) if query.strip() else notes.keys()
+    hits = [notes[nid] for nid in ids
+            if (not domain or domain in notes[nid]["domains"]) and (not era or notes[nid]["era"] == era)]
     out = []
-    for _, n in hits[: max(1, min(limit, 50))]:
+    for n in hits[:max(1, min(limit, 50))]:
         s = src.get(n["source_id"], {})
         out.append({**n, "source": {"publication": s.get("publication"), "date": s.get("date"), "url": s.get("url"),
                                     "tier": s.get("tier")}})
@@ -127,36 +144,82 @@ def search_evidence(query: str = "", domain: str = "", era: str = "", limit: int
             "note": "Notes are paraphrases. dispute_context=true marks statements from the 2024–2026 dispute window."}
 
 
-@server.tool(annotations=RO, description="Trace a principle (P##) or claim (MHJ-CL-###) down to its evidence notes and public sources. "
-             "Use when the user asks why a recommendation holds or where it comes from.")
-def trace(item_id: str) -> dict:
-    claims, notes, src = _claims(), _notes(), _sources()
+def _cite(nid):
+    n = _notes()[nid]
+    source = _sources()[n["source_id"]]
+    return {"note_id": nid, "paraphrase": n["claim"], "locator": n["locator"],
+            "type": n["evidence_type"], "dispute_context": n.get("dispute_context"),
+            "source": f"{source['publication']} ({source['date']})", "url": source["url"]}
+
+
+@server.tool(annotations=RO, description="Trace a principle or claim to public sources. Default keeps the original "
+             "supporting chain and lists counter-note IDs. Use detail='full' for expanded counter-evidence, "
+             "limits, tensions and related records, or 'summary' for a deduplicated sample with link counts.")
+def trace(item_id: str, detail: str = "standard", limit: int = 6) -> dict:
+    level = normalize(detail)
+    if level not in {"standard", "full", "summary"}:
+        return {"error": "detail must be standard, full or summary"}
     item_id = item_id.strip().upper()
+    claims = _claims()
+    head = {}
+    related = []
     if item_id.startswith("P"):
         p = _principle(item_id)
-        if not p or "rule" not in p:
+        if not p:
             return {"error": f"unknown principle {item_id}"}
+        if "retired" in p:
+            return p
         ids = p["claims"]
-        head = {"principle": p["id"], "title": p["title"], "rule": p["rule"]}
+        head = {"principle": item_id, "title": p["title"], "rule": p["rule"]}
+        if level != "standard":
+            head.update(limits=p["limits"], tensions=p["tensions"])
+            related = [n["note_id"] for n in _notes().values() if item_id in n.get("principles", [])]
+    elif item_id in claims:
+        ids = [item_id]
     else:
-        if item_id not in claims:
-            return {"error": f"unknown claim {item_id}"}
-        ids, head = [item_id], {}
+        return {"error": f"unknown claim {item_id}"}
+
     chain = []
+    links = {}
     for cid in ids:
         c = claims[cid]
-        ev = []
-        for e in c["evidence"]:
-            n = notes.get(e)
-            if not n:
-                continue
-            s = src.get(n["source_id"], {})
-            ev.append({"note_id": e, "paraphrase": n["claim"], "locator": n["locator"],
-                       "type": n["evidence_type"], "dispute_context": n.get("dispute_context"),
-                       "source": f"{s.get('publication')} ({s.get('date')})", "url": s.get("url")})
-        chain.append({"claim_id": cid, "claim": c["claim"], "class": c["epistemic_class"],
-                      "confidence": c["confidence"], "evidence": ev})
+        row = {"claim_id": cid, "claim": c["claim"], "class": c["epistemic_class"], "confidence": c["confidence"]}
+        for key in ("evidence", "counter_evidence"):
+            notes = c[key]
+            row[key] = ([_cite(nid) for nid in notes] if level == "full" or
+                        (level == "standard" and key == "evidence") else notes)
+            for nid in notes:
+                links.setdefault(nid, []).append({"claim_id": cid, "role": key})
+        chain.append(row)
+    if level == "full":
+        head["related_records"] = [_cite(nid) for nid in related]
+    if level == "summary":
+        for nid in related:
+            links.setdefault(nid, []).append({"principle": item_id, "role": "related"})
+        # Start with one record per role, so a long supporting chain cannot hide a caveat.
+        sample = []
+        for role in ("evidence", "counter_evidence", "related"):
+            first = next((nid for nid, refs in links.items() if any(r["role"] == role for r in refs)), None)
+            if first:
+                sample.append(first)
+        chosen = list(dict.fromkeys([*sample, *links]))[:max(1, min(limit, 50))]
+        head["summary"] = {
+            "total": len(links), "omitted": len(links) - len(chosen),
+            "links": sum(map(len, links.values())),
+            "notes": [{**_cite(nid), "references": links[nid]} for nid in chosen],
+        }
+    if level != "standard":
+        head["interpretation"] = ("Notes paraphrase the source. Counter-evidence may qualify a claim. "
+                                  "Related records link to the principle independently. Applying it to a new brief "
+                                  "is a proposal, never a person's endorsement.")
     return {**head, "chain": chain}
+
+
+def _tension_doc(t):
+    refs = _data("reference_gaps.json")["unresolved"].get(t["id"], [])
+    if not refs:
+        return t
+    return {**t, "unresolved_ids": refs, "reference_status": "Missing from snapshot. Reason unverified."}
 
 
 @server.tool(annotations=RO, description="Documented tensions, contradictions and myths the lens keeps open (e.g. retro rejected "
@@ -171,18 +234,30 @@ def list_tensions(principle_id: str = "", query: str = "") -> dict:
     if query:
         q = query.lower()
         tens = [t for t in tens if q in (t["title"] + t["body"]).lower()]
-    return {"count": len(tens), "tensions": tens}
+    return {"count": len(tens), "tensions": [_tension_doc(t) for t in tens]}
 
 
-@server.tool(annotations=RO, description="Working mode guide. Modes: STRATEGIST, CREATIVE DIRECTOR, PRODUCT, BRAND ARCHITECT, "
-             "COPY / EDITOR, CRITIC, EXECUTIVE, LAUNCH DIRECTOR, REFERENCE CURATOR, FULL DIRECTOR. Empty = list all.")
+_MODE_ALIASES = {
+    "전략": "STRATEGIST", "전략가": "STRATEGIST", "기획": "CREATIVE DIRECTOR",
+    "크리에이티브디렉터": "CREATIVE DIRECTOR", "제품": "PRODUCT", "서비스": "PRODUCT",
+    "브랜드": "BRAND ARCHITECT", "브랜딩": "BRAND ARCHITECT", "카피": "COPY / EDITOR",
+    "편집": "COPY / EDITOR", "문구": "COPY / EDITOR", "비평": "CRITIC", "검토": "CRITIC",
+    "경영": "EXECUTIVE", "출시": "LAUNCH DIRECTOR", "런칭": "LAUNCH DIRECTOR",
+    "론칭": "LAUNCH DIRECTOR", "레퍼런스": "REFERENCE CURATOR", "참고": "REFERENCE CURATOR",
+    "전체기획": "FULL DIRECTOR", "총괄": "FULL DIRECTOR",
+}
+
+
+@server.tool(annotations=RO, description="Working mode guide in Korean or English (제품, 비평, 전체 기획, "
+             "PRODUCT, COPY / EDITOR, CRITIC, etc.). Empty = list all.")
 def get_mode(mode: str = "") -> dict:
     modes = _data("modes.json")
-    if not mode:
+    key = normalize(mode).replace(" ", "")
+    if not key:
         return {"modes": modes}
-    m = [x for x in modes if x["mode"].replace(" ", "").lower() == mode.replace(" ", "").replace("/", "/").lower()
-         or mode.lower() in x["mode"].lower()]
-    return {"modes": m} if m else {"error": f"unknown mode {mode}", "available": [x["mode"] for x in modes]}
+    key = _MODE_ALIASES.get(key, key).lower().replace(" ", "")
+    matched = [m for m in modes if key in m["mode"].lower().replace(" ", "")]
+    return {"modes": matched} if matched else {"error": f"unknown mode {mode}", "available": [m["mode"] for m in modes]}
 
 
 @server.tool(annotations=RO, description="The making layer for the Make step: the five-step procedure, the generative moves "
@@ -215,9 +290,20 @@ def get_moves(item_id: str = "") -> dict:
 
 @server.tool(annotations=RO, description="Return a working checklist as text: 'brief' (brief interrogation), 'concept', "
              "'signature' (signature device test), 'edit' (critique pass), 'launch', 'briefing' (briefing a "
-             "specialist), 'conventions', 'taste', 'language' (copy rules KO/EN) or 'limits'.")
+             "specialist), 'conventions', 'taste', 'language' (copy rules KO/EN), 'limits', 'delivery' or 'making' (all moves and tests if get_moves is absent).")
 def get_checklist(kind: str = "brief") -> str:
-    k = kind.lower()
+    k = normalize(kind)
+    if k == "making":
+        mv = _data("moves.json")
+        rows = ["## Making / 발상과 선택", "Use fetch('move:M04') or fetch('taste:T02') for full entries."]
+        labels = ["재료 정리", "다섯 가지 이상 시도", "서로 다른 세 안 추리기", "한 안 선택", "구체화"]
+        rows.extend(f"{i}. {label} — {step['do']}"
+                    for i, (label, step) in enumerate(zip(labels, mv["procedure"], strict=True), 1))
+        rows.extend(f"- {m['id']} {m['ko']} / {m['name']} — {m['move']}" for m in mv["moves"])
+        rows.extend(f"- {t['id']} {t['ko']} / {t['name']} — {t['test']}" for t in mv["taste"])
+        return "\n".join(rows)
+    if k == "delivery":
+        return _data("delivery.md")
     if k == "language":
         return _data("language.md")
     if k == "limits":
@@ -228,57 +314,16 @@ def get_checklist(kind: str = "brief") -> str:
              "conventions": "Convention audit", "taste": "Taste tests"}
     h = heads.get(k)
     if not h:
-        return "unknown checklist; options: " + ", ".join(list(heads) + ["language", "limits"])
-    m = re.search(r"(## " + re.escape(h) + r".*?)(?=\n## |\Z)", text, re.S)
+        return "unknown checklist; options: " + ", ".join(list(heads) + ["language", "limits", "making", "delivery"])
+    m = re.search(r"(## " + re.escape(h) + r".*?)(?=\n## |\Z)", text, re.DOTALL)
     return m.group(1).strip() if m else text
 
 
-_MHJ_KO = r"민희진(?:\s?(?:대표|님|씨|감독|이사))?"
-_MHJ_EN = r"(?:Min Hee-?jin|MHJ)"
-
-_RULES = {
-    "filler": [r"\bseamless(ly)?\b", r"\binnovative\b", r"\brevolution(ary|ize|ise)\b", r"\belevat(e|es|ed|ing)\b",
-               r"\bempower(s|ed|ing|ment)?\b", r"\breimagin(e|ed|ing)\b", r"\becosystem\b", r"\bunleash\b",
-               r"\bcutting[- ]edge\b", r"\bgame[- ]chang(er|ing)\b", r"\bnext[- ]level\b", r"\bsynerg(y|ies)\b",
-               r"\bholistic\b", r"\bdelve\b", r"\btapestry\b", r"\bvibrant\b", r"\bworld[- ]class\b",
-               r"혁신적", r"차별화된", r"트렌디", r"힙한", r"시너지", r"원스톱", r"올인원", r"한 차원 높은",
-               r"새롭게 재해석", r"독보적", r"유니크한"],
-    "declared": [r"\bpremium\b", r"\bluxur(y|ious)\b", r"\biconic\b", r"\bunique experience\b",
-                 r"\bspecial experience\b", r"\bhealing\b", r"\bheartwarming\b", r"\bauthentic(ity)?\b",
-                 r"\bsophisticated\b", r"\belegant\b", r"\bexclusive\b", r"\bone[- ]of[- ]a[- ]kind\b",
-                 r"힐링", r"위로를 (드|전)", r"따뜻한 위로", r"감성", r"특별한 경험", r"새로운 경험", r"프리미엄",
-                 r"고급(스러운|스럽|진|짐)", r"세련(된|되게|미)", r"감각적(인|으로)"],
-    "trope": [r"\bY2K\b", r"film grain", r"\bretro\b", r"nostalgi(a|c)", r"disposable camera", r"\bcamcorder\b",
-              r"\bVHS\b", r"\b(19)?90s\b", r"\blo-?fi\b", r"school uniform", r"washed[- ]out", r"\bpastel\b",
-              r"\bvintage\b", r"레트로", r"뉴트로", r"교복", r"필름 ?(카메라|감성|그레인)", r"캠코더", r"청량", r"하이틴",
-              r"파스텔", r"빈티지",
-              r"뉴진스\s?(느낌|감성|스타일|풍|처럼|같(은|이)|룩|st)", r"NewJeans[- ]?(style|vibe|look|aesthetic|inspired|esque)",
-              r"like NewJeans"],
-    "persona": [_MHJ_EN + r"(?:'d| would| will| believes| thinks| wants| says| loves?| hates?| likes?| prefers?"
-                r"| approves?| feels| might)\b",
-                r"\bas " + _MHJ_EN + r"\b", r"in (her|Min Hee-?jin'?s) (own )?voice", r"I am Min Hee-?jin",
-                r"what (would )?" + _MHJ_EN + r" (would )?(do|think|say)",
-                _MHJ_KO + r"(?:이라면|라면)", _MHJ_KO + r"(?:의|식|스타일)\s?(?:철학|방식|말투|화법)?으로",
-                _MHJ_KO + r"(?:이|가|는|은|도)?\s?(?:이걸|이것을|이거|이 ?\S+을|\S+를)?\s?(?:보면|봤다면|본다면)",
-                _MHJ_KO + r"[^.\n?!]{0,25}?(?:좋아할|싫어할|좋아하겠|싫어하겠|좋아했을|싫어했을|했을 (?:거|것)|할 (?:거|것)(?:예요|이다|같)"
-                r"|할걸|골랐을|선택했을|선택할 (?:거|것)|말했을 (?:거|것))",
-                r"저는 민희진", r"민희진\s?빙의", r"빙의해서", r"그녀라면"],
-    "generic": [r"\bwhere [\w-]+(?: [\w-]+)? meets [\w-]+", r"\bnot just\b[^.\n]{0,40}\bbut\b",
-                r"\bnot only\b[^.\n]{0,40}\bbut( also)?\b", r"\bmore than (just )?a\b",
-                r"단순한 [^\s]+(이|가) 아닌", r"단순한 [^\s]+(을|를) 넘어", r"그 이상의"],
-}
-
-
-@server.tool(annotations=RO, description="Deterministic lint for a creative draft (no model call): flags declared quality/benefit "
-             "words, buzzword filler, template phrasing, borrowed aesthetic tropes and any wording that speaks as or "
-             "for Min Hee-jin. Reports only; never edits. Works for Korean and English.")
-def check_draft(text: str) -> dict:
-    found = {}
-    for k, pats in _RULES.items():
-        hits = sorted({m.group(0).lower() for p in pats for m in re.finditer(p, text, re.I)})
-        found[k] = hits
-    return {"counts": {k: len(v) for k, v in found.items()}, "hits": found,
-            "advice": "Rewrite flagged lines unless the word is quoted in order to reject it."}
+@server.tool(annotations=RO, description="Review Korean or English draft wording without editing. Counts are "
+             "distinct expressions, occurrences count matches. details=true adds offsets, text and reasons. "
+             "Flags attribution for verification, never settles truth.")
+def check_draft(text: str, details: bool = False) -> dict:
+    return inspect_draft(text, details)
 
 
 # --- OpenAI connector compatibility: `search` and `fetch` ----------------------------------------
@@ -306,9 +351,11 @@ def _documents():
                      "text": n["claim"], "url": s.get("url") or REPO,
                      "metadata": {"type": "evidence_note", "era": n.get("era"), "domains": n.get("domains"),
                                   "dispute_context": n.get("dispute_context"), "locator": n.get("locator")}})
-    for t in _data("tensions.json"):
+    for raw in _data("tensions.json"):
+        t = _tension_doc(raw)
+        status = {k: t[k] for k in ("reference_status", "unresolved_ids") if k in t}
         docs.append({"id": f"tension:{t['id']}", "title": f"{t['id']} {t['title']}", "text": t["body"],
-                     "url": f"{REPO}#tools", "metadata": {"type": "tension"}})
+                     "url": f"{REPO}#tools", "metadata": {"type": "tension", **status}})
     mv = _data("moves.json")
     for m in mv["moves"]:
         docs.append({"id": f"move:{m['id']}", "title": f"{m['id']} {m['name']} ({m['ko']})",
@@ -320,7 +367,8 @@ def _documents():
         docs.append({"id": f"taste:{x['id']}", "title": f"{x['id']} Taste test: {x['name']} ({x['ko']})",
                      "text": f"{x['test']}\n\nPasses: {x['pass']}\n\nFails: {x['fail']}\n\nNotes: {', '.join(x['evidence'])}",
                      "url": f"{REPO}#tools", "metadata": {"type": "taste_test"}})
-    for k in ("brief", "concept", "signature", "edit", "launch", "briefing", "conventions", "taste"):
+    for k in ("brief", "concept", "signature", "edit", "launch", "briefing", "conventions", "taste",
+              "language", "limits", "making", "delivery"):
         docs.append({"id": f"checklist:{k}", "title": f"Checklist: {k}", "text": get_checklist(k),
                      "url": f"{REPO}#tools", "metadata": {"type": "checklist"}})
     return docs
@@ -331,26 +379,30 @@ def _doc_index():
     return {d["id"]: d for d in _documents()}
 
 
-@server.tool(annotations=RO, description="Search the always-okay lens (principles, moves, taste tests, evidence notes, "
-             "tensions, checklists) for creative-direction guidance. Returns result ids to pass to `fetch`.")
+@lru_cache(maxsize=1)
+def _search_index():
+    def rows():
+        for doc_id, d in _doc_index().items():
+            short = doc_id.split(":")[1]
+            topics = _topics(_notes()[short]) if doc_id.startswith("note:") else ""
+            yield doc_id, d["title"], HEADINGS.get(short, ""), topics, d["text"]
+    return Index(rows())
+
+
+@server.tool(annotations=RO, description="Search in Korean or English across principles, moves, taste tests, "
+             "evidence notes, tensions and checklists. Pass result ids to fetch.")
 def search(query: str) -> dict:
-    words = [w for w in re.split(r"\s+", query.lower()) if w]
-    scored = []
-    for d in _doc_index().values():
-        hay = (d["title"] + " " + d["text"]).lower()
-        score = sum(hay.count(w) for w in words)
-        if d["id"].startswith(("principle:", "checklist:", "move:", "taste:")):
-            score *= 2
-        if score:
-            scored.append((score, d))
-    scored.sort(key=lambda x: -x[0])
-    return {"results": [{"id": d["id"], "title": d["title"], "url": d["url"]} for _, d in scored[:10]]}
+    docs = _doc_index()
+    ids = _search_index().ranked(query)
+    return {"results": [{k: docs[i][k] for k in ("id", "title", "url")} for i in ids[:10]]}
 
 
 @server.tool(annotations=RO, description="Fetch the full text of one always-okay document by the id returned "
              "from `search` (e.g. 'principle:P08', 'note:MHJ-EV-00412', 'checklist:launch').")
 def fetch(id: str) -> dict:
-    d = _doc_index().get(id)
+    prefix, sep, local = id.strip().partition(":")
+    key = prefix.lower() + sep + (local.lower() if prefix.lower() == "checklist" else local.upper())
+    d = _doc_index().get(key)
     if not d:
         return {"id": id, "title": "not found", "text": "Unknown id; call search first.", "url": REPO,
                 "metadata": {}}
@@ -359,12 +411,12 @@ def fetch(id: str) -> dict:
 
 @server.prompt(description="Start a creative-direction session with the lens on a brief.")
 def creative_direction(brief: str) -> str:
-    return ("Use the always-okay lens. First call get_framework. Then work Frame → Make → Edit → Deliver on this "
-            "brief: reframe it; call get_moves, run at least five moves on the brief's own material, keep three "
-            "directions that differ in kind and pick one with the taste tests; carry that signature device "
-            "across product, launch, copy and visuals with specifics; subtract, and give first / not yet / never with "
-            "a fallback. Never speak as Min Hee-jin or default to her past looks. Run check_draft on the final text.\n\n"
-            f"Brief:\n{brief}")
+    return ("Use always-okay. First call get_framework. Use only tools available in this host. "
+            "For new concepts, Frame → Make → Edit → Deliver. Use get_moves or get_checklist('making') "
+            "or fetch('checklist:making'). Try at least five moves, compare three distinct mechanisms, "
+            "choose one and translate it into the requested work. Run check_draft on final copy. "
+            "Never impersonate Min Hee-jin or default to her past looks.\n\n"
+            + get_checklist("delivery") + "\n\nBrief:\n" + brief)
 
 
 def main() -> None:

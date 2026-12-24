@@ -26,6 +26,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Mount, Route
 
+from . import __version__
 from .server import get_framework, server
 
 RATE = int(os.environ.get("RATE_LIMIT", "120"))
@@ -54,7 +55,7 @@ class RateLimit:
         return await self.app(scope, receive, send)
 
 
-SERVER_VERSION = "0.3.0"
+SERVER_VERSION = __version__
 
 
 def build_app() -> Starlette:

@@ -15,6 +15,13 @@ you the public evidence behind every piece of advice.
 
 ---
 
+## v0.4 · Korean and English
+
+- Search natural phrases such as `브랜드 로고를 통일할까` or `패키지를 뜯는 경험`. Editorial keywords are local search hints, separate from the research. Korean mode names such as `제품`, `카피`, `비평` and `전체 기획` are supported.
+- If your host does not show `get_moves`, use `get_checklist("making")` or `fetch("checklist:making")` for all steps, moves and tests in one call. Open individual `move:M04` or `taste:T02` documents for detail.
+- For short edits, critique and production handoffs, use `get_checklist("delivery")`. Public instructions take priority over stylistic changes.
+- [Evaluation, compatibility and deployment checks](docs/eval-v4.md) · [Practical briefs and scoring](docs/briefs-v4.md)
+
 ## What you get, in one picture
 
 You describe your project. The AI, using always-okay, works in four steps:
@@ -113,12 +120,12 @@ Local (stdio): `uvx --from git+https://github.com/club-paradiso/always-okay-mcp 
 | `get_framework` | The Frame → Make → Edit → Deliver loop, 8 stages, all principles with evidence strength |
 | `get_principle` | One principle: rule, limits, what it guards against, tensions, support, claim IDs |
 | `search_evidence` | Search paraphrased evidence notes by text, domain or era, with source metadata |
-| `trace` | Principle or claim → evidence notes → public sources (URLs, dates) |
+| `trace` | Source chain with counter-note IDs. Optional detail=full or summary, with a sample limit |
 | `list_tensions` | Contradictions and myths the lens keeps open |
 | `get_mode` | 10 working modes (strategist, creative director, critic, launch director, …) |
 | `get_moves` | The making layer: 5-step procedure, 13 generative moves with the notes where each is on record, 9 taste tests with pass/fail |
-| `get_checklist` | Brief, concept, signature-device, edit, launch, briefing, convention, taste, language, limits |
-| `check_draft` | Deterministic lint (KO/EN): declared quality, filler, template phrasing, borrowed tropes, persona leaks |
+| `get_checklist` | Brief, concept, signature, edit, launch, briefing, conventions, taste, language, limits, making, delivery |
+| `check_draft` | Deterministic lint (KO/EN): declared quality, filler, template phrasing, borrowed tropes, persona leaks. Optional details=true returns positions and reasons |
 | `search`, `fetch` | OpenAI-connector-compatible search over principles, notes, tensions and checklists |
 
 Prompt: `creative_direction(brief)`.
@@ -174,6 +181,13 @@ Code: MIT. Research data (principles, claims, paraphrased notes): CC BY 4.0. See
 
 > 민희진 및 ooak records(주식회사 오케이)와 무관하며 승인받지 않은 독립 연구입니다. 본인을 흉내 내거나
 > 본인의 의견·말투·스타일을 만들어내지 않습니다.
+
+### 0.4에서 달라진 점
+
+- “공공 안내문”, “협업할 디자이너에게 줄 브리프”처럼 한국어로 검색할 수 있어요.
+- 문구 수정은 수정안부터, 시안 검토는 가장 큰 문제와 교체할 요소부터 보여 줍니다.
+- 근거를 물어볼 때 “반대 사례와 적용 한계도 보여 줘”라고 덧붙여 보세요.
+- 발상 도구가 보이지 않는 환경에서는 `get_checklist("making")` 또는 `fetch("checklist:making")`로 발상법 13개와 평가 기준 9개를 불러올 수 있어요.
 
 ### 이렇게 일해요 (4단계)
 1. **정리하기:** 진짜 문제가 무엇인지 찾고, "트렌디하게", "프리미엄하게" 같은 막연한 말을 구체적으로 바꿉니다.
