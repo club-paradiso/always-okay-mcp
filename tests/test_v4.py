@@ -170,3 +170,16 @@ def test_lint_fixture(row):
     _, gold, text = row.split("\t")
     hits = {k for k, n in s.check_draft(text)["counts"].items() if n}
     assert hits == (set() if gold == "-" else {gold})
+
+
+@pytest.mark.parametrize(("query", "goal"), [
+    ("문구", {"checklist:language", "principle:P18"}),
+    ("앱", {"checklist:delivery", "principle:P19"}),
+    ("포스터", {"principle:P14"}),
+    ("팀 구성", {"principle:P31"}),
+    ("교재 표지", {"principle:P14", "principle:P07"}),
+    ("음악 큐레이션 계정 운영", {"move:M13", "principle:P31", "move:M08"}),
+    ("무엇을 삭제해야 하나요", {"principle:P12", "taste:T05"}),
+])
+def test_ambiguous_labels(query, goal):
+    assert s.search(query)["results"][0]["id"] in goal

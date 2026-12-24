@@ -16,7 +16,7 @@ Baseline server 0.3.0 at `9fdefc4`. Candidate 0.4.0 keeps framework 1.3. The Cha
 
 Hit@3 requires an accepted document among the first three. The [fixture](../tests/fixtures/search.tsv) was fixed before implementing the index. The same author designed the fixtures and search annotations. This is a focused regression suite with known vocabulary. It gives no population estimate, blind creative quality score or guarantee for novel wording.
 
-The index applies NFKC and case folding, tokenizes mixed scripts, removes Korean endings only for known terms, then maps a curated set of aliases. An exact ID wins. The strongest matching field contributes per distinct token (title 10, editorial labels 8, topics 4, body 1). Exact titles get a boost. Ties use stable IDs. No query cache or embedding service. Unknown synonyms, compound nouns and polysemy can still fail. Search labels are editorial aids. For evidence use the note and source fields.
+The index applies NFKC and case folding, tokenizes mixed scripts, removes Korean endings only for known terms, then maps a curated set of aliases. An exact ID wins. The strongest matching field contributes per distinct token (title 11, editorial labels 10, topics 4, publisher information in note titles 3, body 1). Exact titles get a boost. Ties use stable IDs. No query cache or embedding service. Unknown synonyms, compound nouns and polysemy can still fail. Search labels are editorial aids. For evidence use the note and source fields.
 
 ## Copy review
 
