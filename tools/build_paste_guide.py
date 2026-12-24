@@ -85,6 +85,7 @@ def build() -> str:
     lang = re.sub(r"\n- If the environment has the user's Korean lint.*", "", lang)
     parts = [HEADER, skill_core(), principles(),
              demote(body(SKILL / "references/modes.md").replace(" (`scripts/check_draft.py`)", "")),
+             demote(body(SKILL / "references/delivery.md")),
              demote(body(SKILL / "references/making.md")),
              demote(body(SKILL / "references/checklists.md")),
              demote(lang),

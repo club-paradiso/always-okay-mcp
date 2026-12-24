@@ -1,0 +1,69 @@
+# Split, query and accepted document IDs (pair rows store the English equivalent).
+dev	로고를 어디까지 통일할까	principle:P17
+dev	언제 어떤 순서로 공개할까	principle:P21
+dev	선물을 받는 순간까지 포장에 담고 싶어	principle:P19
+dev	사용자의 손이 가는 동작으로 의미를 보여줘	principle:P19
+dev	참고한 이미지를 그대로 베끼지 않으려면	principle:P08
+dev	협업자에게 무엇을 어떻게 주문할까	principle:P24
+dev	이름에서 아이디어 꺼내기	move:M01
+dev	첫 화면에서 무엇부터 덜어낼까	principle:P12
+pair	브랜드	brand
+pair	출시	launch
+pair	제품	product
+pair	타이포그래피	typography
+pair	리브랜딩	rebranding
+pair	협업	collaboration
+pair	패키지	packaging
+pair	여백	negative space
+pair	이름 짓기	naming
+pair	공공 안내문	public notice
+pair	빼기	subtraction
+pair	레퍼런스	reference
+ko	브랜드 로고의 일관성	principle:P17
+ko	론칭할 때 공개 순서를 정해 줘	principle:P21
+ko	신제품 출시 시점	principle:P21 checklist:launch
+ko	필요 없는 장식을 빼고 싶어요	principle:P12 taste:T05
+ko	티저를 꼭 해야 할까	principle:P22 principle:P16
+ko	포장지를 뜯는 경험	principle:P19 move:M02
+ko	패키징과 사용성	principle:P19 move:M02
+ko	작은 예산으로 기획하기	principle:P29
+ko	협업할 디자이너에게 줄 브리프	principle:P24 checklist:briefing
+ko	대상을 넓히려면 누구부터 볼까	principle:P04
+ko	이름짓기와 작명	move:M01 principle:P18
+ko	기존 레퍼런스를 다른 매체로 옮기기	principle:P08 move:M03
+ko	사진 촬영 금지 안내판	checklist:limits principle:P13
+ko	공공기관 대기실 안내 문구	checklist:limits
+ko	첫화면에서 버튼을 줄이려면	principle:P12 move:M12 taste:T05
+ko	작업자에게 피드백을 주는 요령	principle:P28 principle:P25
+ko	한정된 인력과 비용	principle:P29 checklist:signature
+ko	관객이 직접 참여하는 행사	principle:P23
+ko	과장된 홍보 문구 다듬기	principle:P18 checklist:language
+ko	관습을 계속 지켜야 하나	principle:P16 checklist:conventions
+ko	간단한 시제품으로 검증하기	principle:P32
+ko	일부만 가려 상상하게 하기	move:M06 taste:T03
+ko	시간을 써서 경험 만들기	move:M10 taste:T08
+ko	팀원들의 개성을 살리려면	principle:P25 move:M07
+en	brand identity flexibility	principle:P17
+en	launch sequence	principle:P21 checklist:launch
+en	packaging	principle:P19
+en	creative references	principle:P08 move:M03
+en	subtract nonessential elements	principle:P12 taste:T05
+en	name letters initials	move:M01
+en	teaser curiosity	principle:P22
+en	briefing a specialist	checklist:briefing principle:P24
+en	budget constraint	principle:P29
+en	public notice	checklist:limits principle:P13
+en	audience participation	principle:P23
+en	signature device test	checklist:signature
+mixed	launch 순서	principle:P21 checklist:launch
+mixed	UI에서 불필요한 요소 빼기	principle:P12 taste:T05
+mixed	브랜드 identity와 logo	principle:P17
+mixed	copy 문구 editing	checklist:language principle:P18
+mixed	teaser가 필요해?	principle:P22
+mixed	budget과 예산	principle:P29
+noise	제주의 내일 기상 예보	-
+noise	기차표 잔여석 조회	-
+noise	quantum chromodynamics	-
+noise	오늘 주가 좀 알려줘	-
+noise	photosynthesis chloroplast	-
+noise	정수론 소수 판정	-

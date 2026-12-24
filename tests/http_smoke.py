@@ -1,18 +1,17 @@
-"""Remote smoke test: python tests/http_smoke.py [URL] (default http://localhost:8765/mcp)."""
-import sys, anyio
-from mcp.client.session import ClientSession
-import mcp.client.streamable_http as sh
+"""Streamable HTTP against an existing server, default http://localhost:8765/mcp."""
+import sys
 
-URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8765/mcp"
-client = getattr(sh, "streamable_http_client", None) or getattr(sh, "streamablehttp_client")
+import anyio
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from protocol_checks import verify
+
 
 async def main():
-    async with client(URL) as streams:
-        r, w = streams[0], streams[1]
-        async with ClientSession(r, w) as s:
-            i = await s.initialize()
-            t = await s.list_tools()
-            res = await s.call_tool("trace", {"item_id": "P21"})
-            print(i.server_info.name, len(t.tools), "tools;", str(res.content[0].text)[:120].replace("\n", " "))
+    url = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8765/mcp"
+    async with streamable_http_client(url) as streams, ClientSession(*streams[:2]) as session:
+        await verify(session)
 
-anyio.run(main)
+
+if __name__ == "__main__":
+    anyio.run(main)

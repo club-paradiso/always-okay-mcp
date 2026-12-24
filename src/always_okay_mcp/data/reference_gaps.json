@@ -1,0 +1,65 @@
+{
+  "snapshot": "1.3",
+  "reason": "Not present in the published snapshot. Exclusion or external-only status unverified. Do not infer or reconstruct the missing material.",
+  "unresolved": {
+    "MHJ-CX-01": [
+      "MHJ-SRC-000047",
+      "MHJ-SRC-000072",
+      "MHJ-SRC-000114",
+      "MHJ-SRC-000210",
+      "MHJ-SRC-000364",
+      "MHJ-SRC-000366",
+      "MHJ-SRC-000379",
+      "MHJ-SRC-000380"
+    ],
+    "MHJ-CX-02": [
+      "MHJ-SRC-000210"
+    ],
+    "MHJ-CX-03": [
+      "MHJ-SRC-000352",
+      "MHJ-SRC-000361",
+      "MHJ-SRC-000366"
+    ],
+    "MHJ-CX-04": [
+      "MHJ-SRC-000364",
+      "MHJ-SRC-000380"
+    ],
+    "MHJ-CX-05": [
+      "MHJ-SRC-000255",
+      "MHJ-SRC-000395",
+      "MHJ-SRC-000398"
+    ],
+    "MHJ-CX-06": [
+      "MHJ-SRC-000283"
+    ],
+    "MHJ-CX-08": [
+      "MHJ-SRC-000296"
+    ],
+    "MHJ-CX-09": [
+      "MHJ-EV-00488",
+      "MHJ-SRC-000318",
+      "MHJ-SRC-000365"
+    ],
+    "MHJ-CX-10": [
+      "MHJ-SRC-000325"
+    ],
+    "MHJ-CX-11": [
+      "MHJ-SRC-000304"
+    ],
+    "MHJ-CX-17": [
+      "MHJ-SRC-000309"
+    ],
+    "MHJ-CX-19": [
+      "MHJ-EV-00482",
+      "MHJ-EV-00489",
+      "MHJ-SRC-000048"
+    ],
+    "MHJ-CX-22": [
+      "MHJ-SRC-000056",
+      "MHJ-SRC-000405"
+    ],
+    "MHJ-CX-39": [
+      "MHJ-SRC-000146"
+    ]
+  }
+}
